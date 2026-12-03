@@ -556,7 +556,6 @@ def get_nhl_team_branding(team_name):
     for key, logo, color in mapping:
         if key in name_lower: return logo, color
     return "https://assets.nhle.com/logos/nhl/svg/NHL_light.svg", "#0F172A"
-
 # =========================================================
 # 4. GESTION DES FICHIERS & ÉTAT PERMANENT
 # =========================================================
@@ -565,7 +564,7 @@ DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nhlq_state
 def get_gist_config():
     try:
         token = str(st.secrets.get("GITHUB_TOKEN", "")).strip()
-        gist_id = str(st.secrets.get("GIST_ID", "")).strip()
+        gist_id = str(st.secrets.get("GIST_ID", "")).strip().strip("/")
         if token and gist_id:
             return token, gist_id
     except Exception:
@@ -1231,7 +1230,7 @@ def _find_1_to_1_swaps_global(df_act, df_banc):
 if is_admin:
     with st.sidebar:
         st.divider()
-     sync_lvl, sync_msg = st.session_state.get("cloud_sync_status", ("local", "💾 Statut inconnu"))
+        sync_lvl, sync_msg = st.session_state.get("cloud_sync_status", ("local", "💾 Statut inconnu"))
         if sync_lvl == "ok":
             st.success(sync_msg)
         elif sync_lvl == "err":
@@ -1245,7 +1244,7 @@ if is_admin:
                 st.rerun()
             else:
                 st.warning("Aucune sauvegarde trouvée dans le Gist.")
-        st.divider()   
+        st.divider()
         if st.button("⚡ PERMUTATIONS (1 POUR 1) — TOUTES LES ÉQUIPES", use_container_width=True):
             total_swaps = 0
             equipes_touchees = []
@@ -1722,8 +1721,7 @@ with tab_equipes:
         st.divider()
         st.subheader(f"🥅 Gardiens Banc ({len(df_banc_gard)})")
         st.dataframe(df_banc_gard.style.apply(color_banc, gl=g_gard, axis=1), hide_index=True, use_container_width=True, height=400, column_config=COL_CONF)
-
-# =========================================================
+     # =========================================================
 # ONGLET 2 : CENTRE DES TRANSACTIONS (ÉCHANGES DIRECTS + ARCHIVES)
 # =========================================================
 with tab_transactions:
@@ -1876,7 +1874,8 @@ with tab_transactions:
             st.warning(f"Impossible de lire le fichier de transactions : {e}")
     else:
         st.info("Fichier `gestion_nhlq.xlsx` introuvable.")
-     # =========================================================
+
+# =========================================================
 # ONGLET 3 : RÈGLEMENTS DU POOL (SYNCHRONISÉ AVEC EXCEL)
 # =========================================================
 with tab_reglements:
