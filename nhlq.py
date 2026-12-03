@@ -560,7 +560,61 @@ def get_nhl_team_branding(team_name):
 # =========================================================
 # 4. GESTION DES FICHIERS & ÉTAT PERMANENT
 # =========================================================
-DATA_FILE = "nhlq_state.json"
+DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nhlq_state.json")
+
+def get_gist_config():
+    try:
+        token = str(st.secrets.get("GITHUB_TOKEN", "")).strip()
+        gist_id = str(st.secrets.get("GIST_ID", "")).strip()
+        if token and gist_id:
+            return token, gist_id
+    except Exception:
+        pass
+    return None, None
+
+def fetch_state_from_gist(token, gist_id):
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    }
+    resp = requests.get(f"https://api.github.com/gists/{gist_id}", headers=headers, timeout=15)
+    resp.raise_for_status()
+    files = resp.json().get("files", {})
+    file_info = files.get("nhlq_state.json")
+    if not file_info:
+        for fname, finfo in files.items():
+            if fname.endswith(".json"):
+                file_info = finfo
+                break
+    if not file_info:
+        return None
+    if file_info.get("truncated") and file_info.get("raw_url"):
+        raw_resp = requests.get(file_info["raw_url"], headers=headers, timeout=20)
+        raw_resp.raise_for_status()
+        content_str = raw_resp.text
+    else:
+        content_str = file_info.get("content", "")
+    if not content_str or not content_str.strip():
+        return None
+    return json.loads(content_str)
+
+def push_state_to_gist(token, gist_id, state_data):
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    }
+    json_str = json.dumps(state_data, ensure_ascii=False, separators=(",", ":"))
+    payload = {
+        "files": {
+            "nhlq_state.json": {
+                "content": json_str
+            }
+        }
+    }
+    resp = requests.patch(f"https://api.github.com/gists/{gist_id}", headers=headers, json=payload, timeout=20)
+    resp.raise_for_status()
 
 ROSTER_RULES = {
     "att": {"label": "Attaquants", "min": 19, "max": 25, "max_tot": 80},
@@ -794,14 +848,53 @@ def save_state():
             state_data["drafts"][annee] = st.session_state[f"df_draft_{annee}"].to_dict(orient="index")
     if "df_all_recrues" in st.session_state and not st.session_state["df_all_recrues"].empty:
         state_data["all_recrues"] = st.session_state["df_all_recrues"].to_dict(orient="records")
+
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(state_data, f, ensure_ascii=False, indent=4)
 
-def load_state():
-    if not os.path.exists(DATA_FILE): return False
+    token, gist_id = get_gist_config()
+    if token and gist_id:
+        try:
+            push_state_to_gist(token, gist_id, state_data)
+            st.session_state["_gist_synced"] = True
+            st.session_state["cloud_sync_status"] = ("ok", f"☁️ Gist synchronisé ({datetime.now().strftime('%H:%M:%S')})")
+        except Exception as e:
+            st.session_state["cloud_sync_status"] = ("err", f"⚠️ Erreur sauvegarde Gist : {e}")
+    else:
+        st.session_state["cloud_sync_status"] = ("local", "💾 Mode local uniquement (Secrets Gist non configurés)")
+
+def load_state(force_cloud=False):
+    state_data = None
+    token, gist_id = get_gist_config()
+
+    # Charge depuis le Gist au démarrage de la session ou si le fichier local a été effacé la nuit
+    if token and gist_id and (force_cloud or not st.session_state.get("_gist_synced") or not os.path.exists(DATA_FILE)):
+        try:
+            remote_data = fetch_state_from_gist(token, gist_id)
+            if isinstance(remote_data, dict) and remote_data.get("rosters"):
+                state_data = remote_data
+                with open(DATA_FILE, "w", encoding="utf-8") as f:
+                    json.dump(state_data, f, ensure_ascii=False, indent=4)
+                st.session_state["_gist_synced"] = True
+                st.session_state["cloud_sync_status"] = ("ok", "☁️ État chargé depuis GitHub Gist")
+            else:
+                st.session_state["_gist_synced"] = True
+                st.session_state["cloud_sync_status"] = ("ok", "☁️ Gist prêt (initialisation en cours)")
+        except Exception as e:
+            st.session_state["cloud_sync_status"] = ("err", f"⚠️ Lecture Gist impossible : {e}")
+
+    if state_data is None:
+        if not os.path.exists(DATA_FILE):
+            return False
+        try:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                state_data = json.load(f)
+        except Exception:
+            return False
+
     try:
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
-            state_data = json.load(f)
+        if not isinstance(state_data, dict) or not state_data.get("rosters"):
+            return False
 
         for slug, roles in state_data.get("rosters", {}).items():
             for role, records in roles.items():
@@ -829,6 +922,8 @@ def load_state():
 
         st.session_state["app_trade_history"] = state_data.get("app_trade_history", [])
         st.session_state["last_trade_backup"] = state_data.get("last_trade_backup", None)
+        if not (token and gist_id):
+            st.session_state["cloud_sync_status"] = ("local", "💾 Mode local uniquement (Secrets Gist non configurés)")
         return True
     except Exception:
         return False
@@ -1136,6 +1231,21 @@ def _find_1_to_1_swaps_global(df_act, df_banc):
 if is_admin:
     with st.sidebar:
         st.divider()
+     sync_lvl, sync_msg = st.session_state.get("cloud_sync_status", ("local", "💾 Statut inconnu"))
+        if sync_lvl == "ok":
+            st.success(sync_msg)
+        elif sync_lvl == "err":
+            st.error(sync_msg)
+        else:
+            st.warning(sync_msg)
+
+        if st.button("☁️ SYNCHRONISER DEPUIS GIST", use_container_width=True):
+            if load_state(force_cloud=True):
+                st.success("✅ État rechargé depuis GitHub Gist !")
+                st.rerun()
+            else:
+                st.warning("Aucune sauvegarde trouvée dans le Gist.")
+        st.divider()   
         if st.button("⚡ PERMUTATIONS (1 POUR 1) — TOUTES LES ÉQUIPES", use_container_width=True):
             total_swaps = 0
             equipes_touchees = []
