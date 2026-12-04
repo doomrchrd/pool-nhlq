@@ -100,7 +100,7 @@ def color_empty_cells(val):
     return 'background-color: #1E293B; color: #E2E8F0;'
 
 # =========================================================
-# 2. STATS OFFICIELLES LNH ET ÂGE EN DIRECT
+# 2. STATS OFFICIELLES LNH, ÂGE & BLESSURES EN DIRECT
 # =========================================================
 SAISON = "20262027"
 GAME_TYPE = "2"
@@ -363,7 +363,39 @@ def fetch_nhl_stats():
         return skaters, goalies, f"Erreur API : {err_msg}"
 
     return skaters, goalies, f"Connecté à la LNH : {total_pat}/{total_sk_api} patineurs et {total_gard}/{total_g_api} gardiens."
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_nhl_injuries():
+    injuries = {}
+    try:
+        url = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/injuries"
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+        resp.raise_for_status()
+        data = resp.json()
+        for team_block in data.get("injuries", []):
+            for inj in team_block.get("injuries", []):
+                athlete = inj.get("athlete", {}) or {}
+                full_name = (
+                    athlete.get("displayName")
+                    or athlete.get("fullName")
+                    or f"{athlete.get('firstName', '')} {athlete.get('lastName', '')}".strip()
+                )
+                nom_clean = clean_str(full_name)
+                if not nom_clean:
+                    continue
+                raw_status = inj.get("status", "")
+                if isinstance(raw_status, dict):
+                    raw_status = raw_status.get("name") or raw_status.get("description") or ""
+                status_low = str(raw_status).strip().lower()
+                cat = "DTD" if "day" in status_low else "IR_OUT"
+                if injuries.get(nom_clean) != "IR_OUT":
+                    injuries[nom_clean] = cat
+        return injuries, f"{len(injuries)} blessés"
+    except Exception:
+        return {}, "Blessures indisponibles"
+
 nhl_skaters, nhl_goalies, api_status = fetch_nhl_stats()
+nhl_injuries, injury_api_status = fetch_nhl_injuries()
 
 SPECIAL_OVERRIDE = {}
 ALIASES = {
@@ -435,6 +467,22 @@ def get_player_live_stats(nom_excel, team_defaut, age_defaut, pos_cat):
             if match: return match["team"] or team_defaut, match.get("age") or age_defaut, match["pj"], match["pts"]
     return team_defaut, age_defaut, 0, 0
 
+def get_player_injury_cat(nom_excel):
+    nom_clean = clean_str(nom_excel)
+    if not nom_clean or nom_clean == clean_str("[Carreau Libre]"):
+        return None
+    candidates = [nom_clean]
+    if nom_clean in ALIASES:
+        candidates.append(ALIASES[nom_clean])
+    parts = nom_clean.split()
+    if len(parts) >= 3:
+        candidates.append(f"{' '.join(parts[1:])} {parts[0]}")
+    if len(parts) >= 2:
+        candidates.append(f"{parts[-1]} {' '.join(parts[:-1])}")
+    for c in candidates:
+        if c in nhl_injuries:
+            return nhl_injuries[c]
+    return None
 # =========================================================
 # 3. ÉQUIPES & DIRECTEURS GÉNÉRAUX (NHLQ)
 # =========================================================
@@ -556,6 +604,7 @@ def get_nhl_team_branding(team_name):
     for key, logo, color in mapping:
         if key in name_lower: return logo, color
     return "https://assets.nhle.com/logos/nhl/svg/NHL_light.svg", "#0F172A"
+
 # =========================================================
 # 4. GESTION DES FICHIERS & ÉTAT PERMANENT
 # =========================================================
@@ -940,7 +989,8 @@ def enforce_roster_limits(slug):
             df_b["No"] = range(1, len(df_b) + 1)
             st.session_state[f"{slug}_df_{pos}"] = df_p
             st.session_state[f"{slug}_df_banc_{pos}"] = df_b
-         # =========================================================
+
+# =========================================================
 # 4B. MOTEUR D'ÉCHANGES DIRECTS (CONCESSION + CHOIX)
 # =========================================================
 def get_team_trade_assets(team_name):
@@ -1214,6 +1264,7 @@ for yr in DRAFT_YEARS:
         init_drafts_from_excel()
         break
 for slug in SLUG_MAP.values(): enforce_roster_limits(slug)
+
 def _find_1_to_1_swaps_global(df_act, df_banc):
     k = 0
     for i in range(min(len(df_act), len(df_banc))):
@@ -1284,7 +1335,7 @@ if is_admin:
                 st.success(msg)
             else:
                 st.info(msg)
-# =========================================================
+     # =========================================================
 # 5. THÈME DYNAMIQUE DE L'ÉQUIPE (DARK MODE)
 # =========================================================
 team_totals = []
@@ -1588,7 +1639,7 @@ with tab_equipes:
     r_gard, g_gard = find_1_to_1_swaps(df_gard, df_banc_gard)
 
     c1, c2, c3 = st.columns([4, 1.2, 1.2])
-    with c1: st.info(f"🟢 **Statut API LNH** : {api_status}")
+    with c1: st.info(f"🟢 **Statut API LNH** : {api_status}  |  🏥 **Blessés** : {injury_api_status}")
 
     with c2:
         if is_admin:
@@ -1624,7 +1675,7 @@ with tab_equipes:
             st.button("📥 RECHARGER BASE", use_container_width=True, disabled=True, help="🔒 Réservé au commissaire.")
 
     c_tog, c_btn = st.columns(2)
-    with c_tog: afficher_couleurs = st.toggle("🎨 **Afficher les couleurs d'alerte de remplacement**", value=True)
+    with c_tog: afficher_couleurs = st.toggle("🎨 **Afficher les couleurs (Permutations & Blessés)**", value=True)
     with c_btn:
         if is_admin:
             if st.button("⚡ **APPLIQUER LES PERMUTATIONS (1 POUR 1)**", use_container_width=True):
@@ -1637,6 +1688,17 @@ with tab_equipes:
                 st.rerun()
         else:
             st.button("⚡ **APPLIQUER LES PERMUTATIONS (1 POUR 1)**", use_container_width=True, disabled=True, help="🔒 Réservé au commissaire.")
+
+    if afficher_couleurs:
+        st.markdown(
+            "<div style='display:flex; flex-wrap:wrap; gap:12px; align-items:center; font-size:0.85rem; font-weight:700; margin: 4px 0 12px 0;'>"
+            "<span style='background:#B45309; color:#FEF3C7; padding:3px 10px; border-radius:6px;'>🟠 Day-To-Day</span>"
+            "<span style='background:#6B21A8; color:#F3E8FF; padding:3px 10px; border-radius:6px;'>🟣 Blessé (IR / Out / Autre)</span>"
+            "<span style='background:#7F1D1D; color:#FECACA; padding:3px 10px; border-radius:6px;'>🔴 À descendre (1 pour 1)</span>"
+            "<span style='background:#064E3B; color:#D1FAE5; padding:3px 10px; border-radius:6px;'>🟢 À monter (1 pour 1)</span>"
+            "</div>",
+            unsafe_allow_html=True
+        )
 
     if is_admin:
         with st.expander("🛠️ PERMUTATION MANUELLE (Monter, descendre ou combler)"):
@@ -1692,8 +1754,36 @@ with tab_equipes:
 
     df_att_disp, df_def_disp, df_gard_disp = fill_empty(df_att, 25), fill_empty(df_def, 11), fill_empty(df_gard, 4)
 
-    def color_part(r, rl): return ['background-color: transparent; color: #475569; font-style: italic']*len(r) if r["Joueurs"]=="[Carreau Libre]" else (['background-color: #7F1D1D; color: #FECACA; font-weight: bold']*len(r) if afficher_couleurs and r["Joueurs"] in rl else ['background-color: rgba(15,23,42,0.6); color: #F8FAFC']*len(r))
-    def color_banc(r, gl): return ['background-color: #064E3B; color: #D1FAE5; font-weight: bold']*len(r) if afficher_couleurs and r["Joueurs"] in gl else (['background-color: rgba(30,41,59,0.4); color: #94A3B8']*len(r))
+    INJURY_STYLES = {
+        "DTD": "background-color: #B45309; color: #FEF3C7; font-weight: bold",
+        "IR_OUT": "background-color: #6B21A8; color: #F3E8FF; font-weight: bold",
+    }
+
+    def color_part(r, rl):
+        if r["Joueurs"] == "[Carreau Libre]":
+            return ['background-color: transparent; color: #475569; font-style: italic'] * len(r)
+        inj = get_player_injury_cat(r["Joueurs"]) if afficher_couleurs else None
+        is_swap = (afficher_couleurs and r["Joueurs"] in rl)
+        if inj and is_swap:
+            swap_style = 'background-color: #7F1D1D; color: #FECACA; font-weight: bold'
+            return [INJURY_STYLES[inj] if col == "Joueurs" else swap_style for col in r.index]
+        if inj:
+            return [INJURY_STYLES[inj]] * len(r)
+        if is_swap:
+            return ['background-color: #7F1D1D; color: #FECACA; font-weight: bold'] * len(r)
+        return ['background-color: rgba(15,23,42,0.6); color: #F8FAFC'] * len(r)
+
+    def color_banc(r, gl):
+        inj = get_player_injury_cat(r["Joueurs"]) if afficher_couleurs else None
+        is_swap = (afficher_couleurs and r["Joueurs"] in gl)
+        if inj and is_swap:
+            swap_style = 'background-color: #064E3B; color: #D1FAE5; font-weight: bold'
+            return [INJURY_STYLES[inj] if col == "Joueurs" else swap_style for col in r.index]
+        if inj:
+            return [INJURY_STYLES[inj]] * len(r)
+        if is_swap:
+            return ['background-color: #064E3B; color: #D1FAE5; font-weight: bold'] * len(r)
+        return ['background-color: rgba(30,41,59,0.4); color: #94A3B8'] * len(r)
 
     COL_CONF = {"No": st.column_config.NumberColumn("No", alignment="center"), "Joueurs": st.column_config.TextColumn("Joueurs", alignment="left"), "T": st.column_config.TextColumn("T", alignment="center"), "A": st.column_config.NumberColumn("A", alignment="center"), "EXP": st.column_config.NumberColumn("EXP", alignment="center"), "PJ": st.column_config.NumberColumn("PJ", alignment="center"), "Pts": st.column_config.NumberColumn("Pts", alignment="center")}
 
@@ -1721,7 +1811,7 @@ with tab_equipes:
         st.divider()
         st.subheader(f"🥅 Gardiens Banc ({len(df_banc_gard)})")
         st.dataframe(df_banc_gard.style.apply(color_banc, gl=g_gard, axis=1), hide_index=True, use_container_width=True, height=400, column_config=COL_CONF)
-     # =========================================================
+      # =========================================================
 # ONGLET 2 : CENTRE DES TRANSACTIONS (ÉCHANGES DIRECTS + ARCHIVES)
 # =========================================================
 with tab_transactions:
@@ -2201,4 +2291,4 @@ with tab_recrues:
                 if df_eq.empty: continue
                 logo, color = get_nhl_team_branding(eq)
                 st.markdown(f'''<div style="display:flex;align-items:center;background:rgba(15,23,42,0.6);padding:10px 15px;border-left:6px solid {color};border-radius:8px;margin:30px 0 10px;box-shadow:0 2px 10px rgba(0,0,0,0.2);"><img src="{logo}" width="40" style="margin-right: 15px; filter: drop-shadow(0px 0px 3px rgba(255,255,255,0.1));"><h4 style="margin: 0; color: #F8FAFC; font-weight:800; text-transform: uppercase; letter-spacing:1px;">{eq} <span style="color:{t['primary']}; font-size:0.9rem;">({len(df_eq)})</span></h4></div>''', unsafe_allow_html=True)
-                st.dataframe(df_eq.style.apply(lambda r: ['background-color: transparent; color: #E2E8F0'] * len(r), axis=1), hide_index=True, use_container_width=True, column_config=CONF_REC)      
+                st.dataframe(df_eq.style.apply(lambda r: ['background-color: transparent; color: #E2E8F0'] * len(r), axis=1), hide_index=True, use_container_width=True, column_config=CONF_REC)             
