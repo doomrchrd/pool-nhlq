@@ -1038,6 +1038,7 @@ Seattle Kraken	Partant	DEF	Schaefer Matthew	NYI	19	1
 Seattle Kraken	Partant	DEF	Spurgeon Jared	MIN	37	4
 Seattle Kraken	Partant	DEF	Vlasic Alex	CHI	25	4
 Seattle Kraken	Partant	GARD	Cossa Sebastian	UTH	24	4
+Seattle Kraken	Partant	GARD	Askarov Yaroslav	SJ	24	4
 Seattle Kraken	Partant	GARD	Nedeljkovic Alex	SJ	31	4
 Seattle Kraken	Partant	GARD	Schmid Akira	FLA	26	3
 Seattle Kraken	Banc	ATT	Abruzzese Nicholas	TPB	27	4
@@ -1051,7 +1052,6 @@ Seattle Kraken	Banc	ATT	Cristall Andrew	WSH	22	3
 Seattle Kraken	Banc	ATT	Devine Jack	FLA	23	4
 Seattle Kraken	Banc	ATT	Dube Dillon	STL	28	4
 Seattle Kraken	Banc	ATT	Duguay Jordan		19	0
-Seattle Kraken	Banc	ATT	Eiserman Cole	NYI	20	2
 Seattle Kraken	Banc	ATT	Ekberg Filip	CAR	19	1
 Seattle Kraken	Banc	ATT	Eklund William	OTT	24	4
 Seattle Kraken	Banc	ATT	Firkus Jagger	SEA	22	4
@@ -1278,7 +1278,6 @@ Minnesota Wild	Partant	DEF	Lohrei Mason	BOS	26	3
 Minnesota Wild	Partant	DEF	Nemec Simon	CGY	23	4
 Minnesota Wild	Partant	DEF	Sandin Pellikka Axel	DET	21	3
 Minnesota Wild	Partant	DEF	Willander Tom	VAN	22	3
-Minnesota Wild	Partant	GARD	Askarov Yaroslav	SJ	24	4
 Minnesota Wild	Partant	GARD	Binnington Jordan	STL	33	3
 Minnesota Wild	Partant	GARD	Forsberg Anton	LA	33	4
 Minnesota Wild	Banc	ATT	Alexandrov Nikita		26	3
@@ -1287,6 +1286,7 @@ Minnesota Wild	Banc	ATT	Aaram Olsen Niklas	VAN	18	0
 Minnesota Wild	Banc	ATT	Backlund Mikail	CGY	37	1
 Minnesota Wild	Banc	ATT	Bankier Caedan	MIN	23	4
 Minnesota Wild	Banc	ATT	Battaglia Jacob	NYR	20	2
+Minnesota Wild	Banc	ATT	Eiserman Cole	NYI	20	2
 Minnesota Wild	Banc	ATT	Becher Ondrej	DET	23	2
 Minnesota Wild	Banc	ATT	Fantilli Adam	CLB	22	3
 Minnesota Wild	Banc	ATT	Brown Ryan	DAL	19	0
